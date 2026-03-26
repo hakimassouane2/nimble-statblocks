@@ -1,0 +1,9 @@
+{
+  "id": "nimble-statblock",
+  "name": "Nimble Statblock",
+  "version": "1.0.0",
+  "minAppVersion": "1.0.0",
+  "description": "Render Nimble TTRPG monster statblocks in your notes",
+  "author": "Hakim",
+  "isDesktopOnly": false
+}
