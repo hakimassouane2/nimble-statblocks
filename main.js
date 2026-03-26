@@ -68,6 +68,9 @@ function parseStatblock(source, statblockType = "regular") {
     if (rawData.type) {
       data.type = rawData.type;
     }
+    if (rawData.size) {
+      data.size = normalizeSize(rawData.size);
+    }
     if (rawData.flavor) {
       data.flavor = rawData.flavor;
     }
@@ -77,11 +80,13 @@ function parseStatblock(source, statblockType = "regular") {
         data.legendary_resistances = rawData.legendary_resistances;
       }
     }
-    if (rawData.bloodied) {
-      data.bloodied = parsePhase(rawData.bloodied);
+    if (rawData.bloodied !== void 0) {
+      const bloodiedHp = data.hp !== void 0 ? Math.floor(data.hp / 2) : void 0;
+      data.bloodied = parsePhase(rawData.bloodied, bloodiedHp);
     }
-    if (rawData.last_stand) {
-      data.last_stand = parsePhase(rawData.last_stand);
+    if (rawData.last_stand !== void 0) {
+      const lastStandHp = data.level !== void 0 ? data.level * 10 : void 0;
+      data.last_stand = parsePhase(rawData.last_stand, lastStandHp);
     }
     return { success: true, data };
   } catch (e) {
@@ -101,31 +106,59 @@ function normalizeArmor(armor) {
     case "-":
     case "":
       return "-";
-    case "L":
-    case "LIGHT":
-      return "L";
     case "M":
     case "MEDIUM":
       return "M";
     case "H":
     case "HEAVY":
       return "H";
+    case "H*":
+    case "HEAVY*":
+      return "H*";
     default:
       return "-";
   }
 }
-function parsePhase(rawPhase) {
+function normalizeSize(size) {
+  if (!size)
+    return void 0;
+  const value = String(size).toUpperCase().trim();
+  switch (value) {
+    case "SMALL":
+    case "PETIT":
+      return "Petit";
+    case "LARGE":
+    case "GRAND":
+      return "Grand";
+    case "HUGE":
+    case "ENORME":
+    case "\xC9NORME":
+      return "\xC9norme";
+    case "GARGANTUAN":
+    case "GARGANTUESQUE":
+      return "Gargantuesque";
+    default:
+      return String(size).trim();
+  }
+}
+function parsePhase(rawPhase, autoHp) {
+  if (typeof rawPhase === "string") {
+    return {
+      hp: autoHp,
+      description: rawPhase
+    };
+  }
   if (Array.isArray(rawPhase)) {
     return {
+      hp: autoHp,
       abilities: rawPhase.map(parseAbilityInput)
     };
   }
   const phase = {};
-  if (rawPhase.hp !== void 0) {
-    phase.hp = rawPhase.hp;
-  }
+  phase.hp = rawPhase.hp !== void 0 ? rawPhase.hp : autoHp;
   if (rawPhase.description) {
-    phase.description = rawPhase.description;
+    const hpVal = phase.hp !== void 0 ? phase.hp : autoHp;
+    phase.description = hpVal !== void 0 ? rawPhase.description.replace(/\{hp\}/g, String(hpVal)) : rawPhase.description;
   }
   if (rawPhase.abilities && Array.isArray(rawPhase.abilities)) {
     phase.abilities = rawPhase.abilities.map(parseAbilityInput);
@@ -134,16 +167,18 @@ function parsePhase(rawPhase) {
 }
 function parseActions(rawActions) {
   if (Array.isArray(rawActions)) {
+    const list = rawActions.map(parseAbilityInput);
     return {
-      mode: "single",
-      list: rawActions.map(parseAbilityInput)
+      mode: list.length > 1 ? "multi" : "single",
+      list
     };
   }
   const actionsObj = rawActions;
+  const list = actionsObj.list ? actionsObj.list.map(parseAbilityInput) : [];
   return {
-    mode: actionsObj.mode || "single",
+    mode: actionsObj.mode || (list.length > 1 ? "multi" : "single"),
     intro: actionsObj.intro,
-    list: actionsObj.list ? actionsObj.list.map(parseAbilityInput) : []
+    list
   };
 }
 function parseAbilityInput(ability) {
@@ -202,17 +237,19 @@ function renderStatblock(data, container) {
   renderDetailTop(data, detailZone);
   if (data.passives && data.passives.length > 0) {
     renderPassives(data.passives, detailZone);
+  } else if (data.legendary && data.actions && data.actions.list.length > 0) {
+    detailZone.createDiv({ cls: "nimble-phase-divider nimble-actions-divider" });
   }
   if (data.actions && data.actions.list.length > 0) {
-    renderActions(data.actions, detailZone);
+    renderActions(data.actions, detailZone, data.legendary);
   }
   if (data.bloodied || data.last_stand) {
     detailZone.createDiv({ cls: "nimble-phase-divider" });
     if (data.bloodied) {
-      renderLegendaryPhase("ENSANGLANT\xC9 :", "bloodied", data.bloodied, detailZone);
+      renderLegendaryPhase("ENSANGLANT\xC9:", "bloodied", data.bloodied, detailZone);
     }
     if (data.last_stand) {
-      renderLegendaryPhase("DERNIER SOUFFLE :", "last-stand", data.last_stand, detailZone);
+      renderLegendaryPhase("DERNIER SOUFFLE:", "last-stand", data.last_stand, detailZone);
     }
   }
   renderBackground(statblock);
@@ -229,8 +266,15 @@ function renderDetailTopRegular(data, parent) {
   const headerLeft = detailTop.createDiv({ cls: "nimble-header-left" });
   const nameContainer = headerLeft.createDiv({ cls: "nimble-name-container" });
   nameContainer.createSpan({ cls: "nimble-monster-name", text: data.name });
-  if (data.level !== void 0) {
-    nameContainer.createSpan({ cls: "nimble-level-suffix", text: ` Niv ${data.level}` });
+  if (data.level !== void 0 || data.size) {
+    let suffix = "";
+    if (data.level !== void 0) {
+      suffix = `Niv ${data.level}`;
+    }
+    if (data.size) {
+      suffix += suffix ? `, ${data.size}` : data.size;
+    }
+    nameContainer.createSpan({ cls: "nimble-level-suffix", text: ` ${suffix}` });
   }
   if (data.flavor) {
     headerLeft.createDiv({ cls: "nimble-monster-flavor", text: data.flavor });
@@ -240,10 +284,16 @@ function renderDetailTopRegular(data, parent) {
 function renderDetailTopLegendary(data, parent) {
   const detailTop = parent.createDiv({ cls: "nimble-detail-top" });
   const headerLeft = detailTop.createDiv({ cls: "nimble-header-left" });
-  if (data.type || data.level !== void 0) {
-    let typeLine = data.type || "";
+  if (data.type || data.level !== void 0 || data.size) {
+    let typeLine = "";
     if (data.level !== void 0) {
-      typeLine += typeLine ? ` de niveau ${data.level}` : `Niveau ${data.level}`;
+      typeLine = `Niveau ${data.level}`;
+    }
+    if (data.type) {
+      typeLine += typeLine ? ` ${data.type}` : data.type;
+    }
+    if (data.size) {
+      typeLine += typeLine ? ` ${data.size}` : data.size;
     }
     headerLeft.createDiv({ cls: "nimble-monster-type", text: typeLine });
   }
@@ -300,12 +350,16 @@ function renderPassives(passives, parent) {
   rightSvg.innerHTML = '<polygon points="100,25 0,0 0,50" fill="var(--nimble-passive-bg-color)"/>';
   bgHolder.appendChild(rightSvg);
 }
-function renderActions(actions, parent) {
+function renderActions(actions, parent, legendary) {
   const section = parent.createDiv({ cls: "nimble-detail-actions" });
-  if (actions.mode === "multi" && actions.intro) {
-    const intro = section.createDiv({ cls: "nimble-ability" });
-    intro.createSpan({ cls: "nimble-aname", text: "ACTIONS: " });
-    intro.createSpan({ cls: "nimble-adesc", text: actions.intro });
+  if (legendary) {
+    const introDiv = section.createDiv({ cls: "nimble-action-intro" });
+    introDiv.createSpan({ cls: "nimble-phase-label", text: "ACTIONS: " });
+    if (actions.intro) {
+      introDiv.createSpan({ cls: "nimble-action-intro-text", text: actions.intro });
+    }
+  } else if (actions.mode === "multi" && actions.intro) {
+    section.createDiv({ cls: "nimble-action-intro", text: actions.intro });
   }
   if (actions.mode === "multi") {
     const actionList = section.createDiv({ cls: "nimble-action-list" });
@@ -367,23 +421,30 @@ function renderLegendaryPhase(label, cssClass, phase, parent) {
   const phaseDiv = parent.createDiv({ cls: `nimble-phase ${cssClass}` });
   const content = phaseDiv.createDiv({ cls: "nimble-phase-content" });
   content.createSpan({ cls: "nimble-phase-label", text: label + " " });
-  if (phase.hp !== void 0) {
-    if (cssClass === "bloodied") {
-      content.createSpan({ cls: "nimble-phase-text", text: "\xC0 " });
-      content.createSpan({ cls: "nimble-phase-hp", text: `${phase.hp} PV` });
-    } else {
-      content.createSpan({ cls: "nimble-phase-hp", text: `${phase.hp}` });
-      content.createSpan({ cls: "nimble-phase-text", text: " d\xE9g\xE2ts de plus" });
-    }
-  }
   if (phase.description) {
     const descSpan = content.createSpan({ cls: "nimble-phase-desc" });
-    renderFormattedText(phase.description, descSpan);
+    renderPhaseDescription(phase.description, phase.hp, cssClass, descSpan);
   }
   if (phase.abilities && phase.abilities.length > 0) {
     for (const ability of phase.abilities) {
       renderAbility(ability, phaseDiv);
     }
+  }
+}
+function renderPhaseDescription(text, hp, cssClass, parent) {
+  if (hp !== void 0 && text.includes("{hp}")) {
+    const hpText = cssClass === "bloodied" ? String(hp) + " PV" : String(hp);
+    const parts = text.split("{hp}");
+    for (let i = 0; i < parts.length; i++) {
+      if (parts[i]) {
+        renderFormattedText(parts[i], parent);
+      }
+      if (i < parts.length - 1) {
+        parent.createSpan({ cls: "nimble-phase-hp", text: hpText });
+      }
+    }
+  } else {
+    renderFormattedText(text, parent);
   }
 }
 function renderBackground(parent) {
@@ -414,43 +475,42 @@ function renderError(message, container) {
 }
 
 // src/main.ts
-var REGULAR_EXAMPLE = `\`\`\`nimble
-name: Goblin
-level: 2
-hp: 12
-armor: L
-speed: 6
-saves: "DEX+"
-passives:
-  - "Sneaky. Can hide as a bonus action"
+var SINGLE_ACTION_EXAMPLE = `\`\`\`nimble
+name: Skeleton
+level: 1/3
+hp: 10
 actions:
-  - "Rusty Sword. 1d6+2 damage"
-  - "Shortbow. 1d6 damage, range 12"
+  - "Grave Arrow. 1d4+3 (Range 8)"
+\`\`\``;
+var REGULAR_EXAMPLE = `\`\`\`nimble
+name: Troll
+level: 10
+hp: 100
+armor: M
+speed: 8
+passives:
+  - "Regenerate. Does not die at 0 HP. Only fire, radiant, or a crit while at 0 HP can kill it."
+actions:
+  intro: "Choose twice:"
+  list:
+    - "Claws. (Reach 2) 1d4+10. On crit: Prone."
+    - "Bite. (A Prone creature) 1d4+20."
 \`\`\``;
 var LEGENDARY_EXAMPLE = `\`\`\`nimble-legendary
-name: Dragon Overlord
-type: Solo Wyrm
-level: 15
-hp: 250
-armor: H
-speed: 8
-saves: "STR+, CON+, CHA+"
-passives:
-  - "Frightful Presence. Enemies within 6 are dazed"
-  - "Magic Resistance. Advantage on saves vs spells"
+name: Pudge the Blunderer
+type: Solo
+size: large
+level: 2
+hp: 75
+armor: M
+saves: "STR+, INT-"
 actions:
-  mode: multi
   intro: "After each hero's turn, choose one:"
   list:
-    - "Claw. 2d8+6 damage"
-    - "Tail Sweep. 1d10+4, targets in arc"
-    - "Fire Breath (3x). 4d6 in cone, DEX save for half"
-bloodied:
-  hp: 125
-  description: "The dragon roars with fury, scales cracking"
-last_stand:
-  hp: 50
-  description: "Desperate, it fights with reckless abandon"
+    - "Move & Smack. Move 8, attack for 1d8+2. On damage: Prone."
+    - "Grab & Throw. 1d8+2, on damage: they are thrown at another hero within 6 spaces."
+bloodied: "\xC0 {hp}, Pudge's damage increases to 1d12+2."
+last_stand: "Pudge is dying! {hp} more damage and he dies."
 \`\`\``;
 var NimbleReferenceModal = class extends import_obsidian2.Modal {
   constructor(app) {
@@ -461,19 +521,28 @@ var NimbleReferenceModal = class extends import_obsidian2.Modal {
     contentEl.empty();
     contentEl.addClass("nimble-reference-modal");
     contentEl.createEl("h2", { text: "Nimble Statblock Reference" });
+    const singleSection = contentEl.createDiv({ cls: "nimble-ref-section" });
+    singleSection.createEl("h3", { text: "Monstre simple" });
+    singleSection.createEl("p", {
+      text: "Une seule action, pas de puce. Tous les champs sont optionnels sauf name.",
+      cls: "nimble-ref-desc"
+    });
+    const singlePre = singleSection.createEl("pre", { cls: "nimble-ref-code" });
+    singlePre.createEl("code", { text: SINGLE_ACTION_EXAMPLE });
+    this.addCopyButton(singleSection, SINGLE_ACTION_EXAMPLE);
     const regularSection = contentEl.createDiv({ cls: "nimble-ref-section" });
-    regularSection.createEl("h3", { text: "Regular Mob" });
+    regularSection.createEl("h3", { text: "Monstre standard" });
     regularSection.createEl("p", {
-      text: "For standard enemies. Level appears inline after name.",
+      text: "2+ actions = puces automatiques. Supporte intro (ex: \"Choose twice:\"), passives, armor (M, H, H*).",
       cls: "nimble-ref-desc"
     });
     const regularPre = regularSection.createEl("pre", { cls: "nimble-ref-code" });
     regularPre.createEl("code", { text: REGULAR_EXAMPLE });
     this.addCopyButton(regularSection, REGULAR_EXAMPLE);
     const legendarySection = contentEl.createDiv({ cls: "nimble-ref-section" });
-    legendarySection.createEl("h3", { text: "Legendary Boss" });
+    legendarySection.createEl("h3", { text: "Boss l\xE9gendaire" });
     legendarySection.createEl("p", {
-      text: "For boss monsters. Type/level above name, double border, centered passives.",
+      text: "Double bordure, type au-dessus du nom, passives centr\xE9es. Bloodied = HP/2, Last Stand = niveau\xD710. Utiliser {hp} pour afficher la valeur en rouge.",
       cls: "nimble-ref-desc"
     });
     const legendaryPre = legendarySection.createEl("pre", { cls: "nimble-ref-code" });

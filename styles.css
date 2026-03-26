@@ -119,6 +119,10 @@
    Regular Statblock Specific Styles
    ============================================ */
 
+.nimble-statblock-regular .nimble-detail-top {
+  padding-bottom: 0;
+}
+
 /* Name container for regular mobs (holds name + level inline) */
 .nimble-statblock-regular .nimble-name-container {
   display: flex;
@@ -187,12 +191,12 @@
 .nimble-detail-passives {
   position: relative;
   width: 100%;
-  padding: 0.5rem var(--nimble-content-padding);
+  padding: 0.35rem var(--nimble-content-padding);
   text-align: left;
   font-size: 0.85rem;
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: 0;
 }
 
 /* ============================================
@@ -255,7 +259,11 @@
   font-size: 0.85rem;
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: 0;
+}
+
+.nimble-bulleted .nimble-adesc {
+  margin-left: 2px;
 }
 
 /* ============================================
@@ -282,11 +290,15 @@
 /* Horizontal divider before phases */
 .nimble-phase-divider {
   height: 1px;
-  border-top: 1.5px solid black;
+  border-top: 0.5px solid #626262;
   background: none;
-  width: 85%;
+  width: 86%;
   margin: auto;
   margin-bottom: 12px;
+}
+
+.nimble-actions-divider {
+  margin-bottom: 0;
 }
 
 .nimble-phase {
@@ -338,6 +350,12 @@
 /* ============================================
    Bulleted Action List (Multi-mode)
    ============================================ */
+
+.nimble-action-intro {
+  font-size: 0.85rem;
+  color: var(--nimble-text-color);
+  margin-bottom: 0;
+}
 
 .nimble-action-list {
   display: flex;
